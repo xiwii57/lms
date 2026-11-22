@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
 import { writeFile, mkdir } from 'fs/promises'
+import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
 import path from 'path'
 
 const UPLOAD_DIR = '/home/z/my-project/uploads/tugas'
@@ -19,12 +20,24 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url)
     const dosenAjarId = searchParams.get('dosenAjarId')
+    const pertemuanId = searchParams.get('pertemuanId')
 
     // Validate dosenAjarId belongs to this dosen if provided
     if (dosenAjarId) {
-      const da = await db.dosenAjar.findUnique({ where: { id: dosenAjarId } })
+      const da = await db.dosenAjar.findUnique({ where: { id: dosenAjarId }, select: { dosenId: true } })
       if (!da || da.dosenId !== session.id) {
         return NextResponse.json({ error: 'dosenAjar tidak ditemukan' }, { status: 403 })
+      }
+    }
+
+    // Validate pertemuanId belongs to this dosen if provided
+    if (pertemuanId) {
+      const p = await db.pertemuan.findUnique({
+        where: { id: pertemuanId },
+        select: { dosenAjar: { select: { dosenId: true } } },
+      })
+      if (!p || p.dosenAjar.dosenId !== session.id) {
+        return NextResponse.json({ error: 'pertemuan tidak ditemukan' }, { status: 403 })
       }
     }
 
@@ -36,6 +49,9 @@ export async function GET(req: NextRequest) {
     const dosenAjarIds = dosenAjarList.map((d) => d.id)
 
     const where: any = { dosenId: session.id }
+    if (pertemuanId) {
+      where.pertemuanId = pertemuanId
+    }
     if (dosenAjarId) {
       where.dosenAjarId = dosenAjarId
     } else {
@@ -45,11 +61,21 @@ export async function GET(req: NextRequest) {
     const tugas = await db.tugas.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      include: {
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        deadline: true,
+        fileName: true,
+        filePath: true,
+        fileSize: true,
+        fileType: true,
+        createdAt: true,
+        pertemuanId: true,
         dosenAjar: {
-          include: {
-            mataKuliah: true,
-            kelas: true,
+          select: {
+            mataKuliah: { select: { name: true } },
+            kelas: { select: { name: true } },
           },
         },
         _count: { select: { submissions: true } },
@@ -70,6 +96,7 @@ export async function POST(req: NextRequest) {
 
     const formData = await req.formData()
     const dosenAjarId = formData.get('dosenAjarId') as string | null
+    const pertemuanId = (formData.get('pertemuanId') as string | null) || null
     const title = formData.get('title') as string | null
     const description = (formData.get('description') as string | null) || ''
     const deadlineStr = formData.get('deadline') as string | null
@@ -82,10 +109,21 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Validate ownership
-    const da = await db.dosenAjar.findUnique({ where: { id: dosenAjarId } })
+    // Validate ownership dosenAjar
+    const da = await db.dosenAjar.findUnique({ where: { id: dosenAjarId }, select: { dosenId: true } })
     if (!da || da.dosenId !== session.id) {
       return NextResponse.json({ error: 'dosenAjar tidak ditemukan' }, { status: 403 })
+    }
+
+    // Validate ownership pertemuan (kalau di-set)
+    if (pertemuanId) {
+      const p = await db.pertemuan.findUnique({
+        where: { id: pertemuanId },
+        select: { dosenAjarId: true },
+      })
+      if (!p || p.dosenAjarId !== dosenAjarId) {
+        return NextResponse.json({ error: 'pertemuan tidak terkait dosenAjar ini' }, { status: 400 })
+      }
     }
 
     const deadline = new Date(deadlineStr)
@@ -100,7 +138,15 @@ export async function POST(req: NextRequest) {
 
     if (file && file.size > 0) {
       await ensureUploadDir()
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+      const fileValidation = validateFile(file)
+      if (!fileValidation.valid) {
+        return NextResponse.json({ error: fileValidation.error }, { status: 400 })
+      }
+      const contentValidation = await validateFileContent(file)
+      if (!contentValidation.valid) {
+        return NextResponse.json({ error: contentValidation.error }, { status: 400 })
+      }
+      const safeName = sanitizeFilename(file.name)
       const uniqueName = `${Date.now()}-${safeName}`
       const fullDiskPath = path.join(UPLOAD_DIR, uniqueName)
       const arrayBuffer = await file.arrayBuffer()
@@ -114,6 +160,7 @@ export async function POST(req: NextRequest) {
     const tugas = await db.tugas.create({
       data: {
         dosenAjarId,
+        pertemuanId,
         dosenId: session.id,
         title,
         description,
@@ -123,17 +170,21 @@ export async function POST(req: NextRequest) {
         fileSize,
         fileType,
       },
-      include: {
-        dosenAjar: { include: { mataKuliah: true, kelas: true } },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        deadline: true,
+        pertemuanId: true,
       },
     })
 
-    await logAction(
+    logAction(
       session.id,
       'CREATE_TUGAS',
-      `Create tugas "${tugas.title}" for dosenAjar ${dosenAjarId}`,
+      `Create tugas "${tugas.title}"${pertemuanId ? ` untuk pertemuan ${pertemuanId}` : ''}`,
       'INFO'
-    )
+    ).catch(() => {})
     return NextResponse.json({ tugas })
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })

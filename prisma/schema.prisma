@@ -90,6 +90,44 @@ model DosenAjar {
   tugas     Tugas[]
   absensi   Absensi[]
   ujian     Ujian[]
+  pertemuan Pertemuan[]
+}
+
+// Pertemuan = satuan satu kali tatap muka dalam satu kelas (DosenAjar)
+// Berisi: materi + tugas yang spesifik untuk pertemuan ini
+model Pertemuan {
+  id           String   @id @default(cuid())
+  dosenAjarId  String
+  pertemuanKe  Int      // pertemuan ke-1, 2, 3, ...
+  tanggal      DateTime
+  topic        String   // topik pertemuan (singkat)
+  description  String?  // deskripsi materi / rangkuman pertemuan
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  dosenAjar DosenAjar       @relation(fields: [dosenAjarId], references: [id], onDelete: Cascade)
+  materi    MateriPertemuan[]
+  tugas     Tugas[]
+
+  @@unique([dosenAjarId, pertemuanKe]) // cegah duplikasi pertemuan ke- untuk satu DosenAjar
+  @@index([dosenAjarId, tanggal])
+}
+
+// Materi file yang di-upload dosen untuk satu Pertemuan
+// (PDF, DOCX, PPTX, gambar, dll — bukan kode yang bisa dieksekusi)
+model MateriPertemuan {
+  id          String   @id @default(cuid())
+  pertemuanId String
+  title       String   // judul materi (display)
+  fileName    String   // original file name
+  filePath    String   // /uploads/materi/<uuid>.<ext>
+  fileSize    Int?
+  fileType    String?  // mime type
+  createdAt   DateTime @default(now())
+
+  pertemuan Pertemuan @relation(fields: [pertemuanId], references: [id], onDelete: Cascade)
+
+  @@index([pertemuanId])
 }
 
 model MahasiswaKelas {
@@ -107,6 +145,7 @@ model MahasiswaKelas {
 model Tugas {
   id              String   @id @default(cuid())
   dosenAjarId     String
+  pertemuanId     String?  // optional: tugas bisa terkait pertemuan tertentu, atau tugas umum
   title           String
   description     String
   deadline        DateTime
@@ -118,9 +157,13 @@ model Tugas {
   updatedAt       DateTime @updatedAt
 
   dosenAjar   DosenAjar         @relation(fields: [dosenAjarId], references: [id], onDelete: Cascade)
-  createdBy   User               @relation("TugasCreator", fields: [dosenId], references: [id])
+  pertemuan   Pertemuan?        @relation(fields: [pertemuanId], references: [id], onDelete: SetNull)
+  createdBy   User              @relation("TugasCreator", fields: [dosenId], references: [id])
   dosenId     String
   submissions TugasSubmission[]
+
+  @@index([dosenAjarId])
+  @@index([pertemuanId])
 }
 
 model TugasSubmission {
