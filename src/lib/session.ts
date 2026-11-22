@@ -16,7 +16,7 @@ export interface SessionUser {
   id: string
   email: string
   name: string
-    role: 'ADMIN' | 'DOSEN' | 'MAHASISWA' | 'OPERATOR'
+  role: 'ADMIN' | 'DOSEN' | 'MAHASISWA' | 'OPERATOR'
   nip?: string | null
   nim?: string | null
 }
@@ -64,9 +64,9 @@ export async function setSessionCookie(token: string) {
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: false,
+    secure: process.env.NODE_ENV === 'production', // HTTPS only in production
     path: '/',
-    maxAge: 60 * 60 * 24 * 7,
+    maxAge: 60 * 60 * 24 * 7, // 7 days
   })
 }
 
