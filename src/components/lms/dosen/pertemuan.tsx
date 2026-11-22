@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -15,14 +16,11 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import {
-  Accordion, AccordionContent, AccordionItem, AccordionTrigger,
-} from '@/components/ui/accordion'
 import { PageHeader, EmptyState } from '@/components/lms/shared/ui'
 import { formatDateTime, formatDate, bytesToSize } from '@/components/lms/shared/format'
 import {
-  CalendarDays, Plus, Trash2, Upload, FileText, FileUp, Download, Loader2, ChevronRight,
-  AlertCircle, BookOpen, Pencil,
+  CalendarDays, Plus, Trash2, Upload, FileText, FileUp, Download, Loader2,
+  AlertCircle, BookOpen, Pencil, ChevronRight, FileCheck, Clock,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { fetchWithCache, clearCached } from '@/lib/client-cache'
@@ -44,7 +42,6 @@ interface PertemuanItem {
   topic: string
   description: string | null
   createdAt: string
-  updatedAt: string
   dosenAjar: { mataKuliah: { name: string; code: string }; kelas: { name: string } }
   _count: { materi: number; tugas: number }
 }
@@ -89,10 +86,11 @@ export function DosenPertemuan() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createLoading, setCreateLoading] = useState(false)
 
-  // Accordion expanded pertemuan (untuk load detail)
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
-  const [details, setDetails] = useState<Record<string, PertemuanDetail>>({})
-  const [detailLoading, setDetailLoading] = useState<Set<string>>(new Set())
+  // Dialog kelola pertemuan (materi + tugas)
+  const [kelolaTarget, setKelolaTarget] = useState<PertemuanItem | null>(null)
+  const [kelolaDetail, setKelolaDetail] = useState<PertemuanDetail | null>(null)
+  const [kelolaLoading, setKelolaLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState<string>('materi')
 
   // Edit pertemuan
   const [editTarget, setEditTarget] = useState<PertemuanItem | null>(null)
@@ -102,16 +100,14 @@ export function DosenPertemuan() {
   const [deleteTarget, setDeleteTarget] = useState<PertemuanItem | null>(null)
   const [deleteLoading, setDeleteLoading] = useState(false)
 
-  // Materi upload
-  const [materiUploadFor, setMateriUploadFor] = useState<PertemuanItem | null>(null)
+  // Materi upload (dalam dialog kelola)
   const [materiLoading, setMateriLoading] = useState(false)
 
   // Materi delete
-  const [materiDeleteTarget, setMateriDeleteTarget] = useState<{ pertemuanId: string; materi: MateriItem } | null>(null)
+  const [materiDeleteTarget, setMateriDeleteTarget] = useState<MateriItem | null>(null)
   const [materiDeleteLoading, setMateriDeleteLoading] = useState(false)
 
-  // Tugas create
-  const [tugasCreateFor, setTugasCreateFor] = useState<PertemuanItem | null>(null)
+  // Tugas create (dalam dialog kelola)
   const [tugasLoading, setTugasLoading] = useState(false)
 
   // Refs
@@ -136,7 +132,7 @@ export function DosenPertemuan() {
         cacheKey,
         url,
         undefined,
-        30_000, // TTL 30 detik
+        30_000,
       )
 
       if (cached) {
@@ -160,35 +156,36 @@ export function DosenPertemuan() {
   }, [loadList])
 
   // ============================================================================
-  // LOAD DETAIL PERTEMUAN (saat accordion di-expand)
+  // LOAD DETAIL PERTEMUAN (saat buka dialog kelola)
   // ============================================================================
   const loadDetail = useCallback(async (pertemuanId: string) => {
-    if (details[pertemuanId]) return // sudah ada di cache state
-
-    setDetailLoading((prev) => new Set(prev).add(pertemuanId))
+    setKelolaLoading(true)
+    setKelolaDetail(null)
     try {
       const res = await fetch(`/api/dosen/pertemuan/${pertemuanId}`, { credentials: 'include' })
       const d = await res.json()
-      if (!res.ok) throw new Error(d.error || 'Gagal')
-      setDetails((prev) => ({ ...prev, [pertemuanId]: d.pertemuan }))
+      if (!res.ok) throw new Error(d.error || 'Gagal memuat detail')
+      setKelolaDetail(d.pertemuan)
     } catch (e: any) {
       toast.error(e.message)
     } finally {
-      setDetailLoading((prev) => {
-        const next = new Set(prev)
-        next.delete(pertemuanId)
-        return next
-      })
+      setKelolaLoading(false)
     }
-  }, [details])
+  }, [])
 
-  const handleAccordionChange = (value: string) => {
-    const newSet = new Set(expandedIds)
-    if (value) {
-      newSet.add(value)
-      loadDetail(value)
-    }
-    setExpandedIds(newSet)
+  // Buka dialog kelola
+  function openKelola(p: PertemuanItem) {
+    setKelolaTarget(p)
+    setActiveTab('materi')
+    loadDetail(p.id)
+  }
+
+  // Tutup dialog kelola + refresh list
+  function closeKelola() {
+    setKelolaTarget(null)
+    setKelolaDetail(null)
+    clearCached(`dosen-pertemuan-${filterDosenAjar}`)
+    loadList(true)
   }
 
   // ============================================================================
@@ -254,13 +251,7 @@ export function DosenPertemuan() {
       if (!res.ok) throw new Error(d.error || 'Gagal')
       toast.success('Pertemuan diupdate')
       setEditTarget(null)
-      // Clear cache + refresh list + detail
       clearCached(`dosen-pertemuan-${filterDosenAjar}`)
-      setDetails((prev) => {
-        const next = { ...prev }
-        delete next[editTarget.id]
-        return next
-      })
       await loadList(true)
     } catch (e: any) {
       toast.error(e.message)
@@ -285,11 +276,6 @@ export function DosenPertemuan() {
       toast.success('Pertemuan dihapus')
       setDeleteTarget(null)
       clearCached(`dosen-pertemuan-${filterDosenAjar}`)
-      setDetails((prev) => {
-        const next = { ...prev }
-        delete next[deleteTarget.id]
-        return next
-      })
       await loadList(true)
     } catch (e: any) {
       toast.error(e.message)
@@ -299,10 +285,10 @@ export function DosenPertemuan() {
   }
 
   // ============================================================================
-  // UPLOAD MATERI
+  // UPLOAD MATERI (dalam dialog kelola)
   // ============================================================================
   async function handleUploadMateri(e: React.FormEvent<HTMLFormElement>) {
-    if (!materiUploadFor) return
+    if (!kelolaTarget) return
     e.preventDefault()
     setMateriLoading(true)
     const fd = new FormData(e.currentTarget)
@@ -312,7 +298,7 @@ export function DosenPertemuan() {
       return
     }
     try {
-      const res = await fetch(`/api/dosen/pertemuan/${materiUploadFor.id}/materi`, {
+      const res = await fetch(`/api/dosen/pertemuan/${kelolaTarget.id}/materi`, {
         method: 'POST',
         body: fd,
         credentials: 'include',
@@ -320,17 +306,10 @@ export function DosenPertemuan() {
       const d = await res.json()
       if (!res.ok) throw new Error(d.error || 'Gagal')
       toast.success('Materi berhasil diupload')
-      setMateriUploadFor(null)
-      // Refresh detail pertemuan
-      setDetails((prev) => {
-        const next = { ...prev }
-        delete next[materiUploadFor.id]
-        return next
-      })
-      loadDetail(materiUploadFor.id)
-      // Refresh list untuk update _count
-      clearCached(`dosen-pertemuan-${filterDosenAjar}`)
-      await loadList(true)
+      // Reset form
+      ;(e.target as HTMLFormElement).reset()
+      // Reload detail
+      loadDetail(kelolaTarget.id)
     } catch (e: any) {
       toast.error(e.message)
     } finally {
@@ -342,26 +321,18 @@ export function DosenPertemuan() {
   // DELETE MATERI
   // ============================================================================
   async function handleDeleteMateri() {
-    if (!materiDeleteTarget) return
+    if (!materiDeleteTarget || !kelolaTarget) return
     setMateriDeleteLoading(true)
     try {
       const res = await fetch(
-        `/api/dosen/pertemuan/${materiDeleteTarget.pertemuanId}/materi/${materiDeleteTarget.materi.id}`,
+        `/api/dosen/pertemuan/${kelolaTarget.id}/materi/${materiDeleteTarget.id}`,
         { method: 'DELETE', credentials: 'include' },
       )
       const d = await res.json()
       if (!res.ok) throw new Error(d.error || 'Gagal')
       toast.success('Materi dihapus')
-      const pertemuanId = materiDeleteTarget.pertemuanId
       setMateriDeleteTarget(null)
-      setDetails((prev) => {
-        const next = { ...prev }
-        delete next[pertemuanId]
-        return next
-      })
-      loadDetail(pertemuanId)
-      clearCached(`dosen-pertemuan-${filterDosenAjar}`)
-      await loadList(true)
+      loadDetail(kelolaTarget.id)
     } catch (e: any) {
       toast.error(e.message)
     } finally {
@@ -370,15 +341,15 @@ export function DosenPertemuan() {
   }
 
   // ============================================================================
-  // CREATE TUGAS (inline di pertemuan)
+  // CREATE TUGAS (dalam dialog kelola)
   // ============================================================================
   async function handleCreateTugas(e: React.FormEvent<HTMLFormElement>) {
-    if (!tugasCreateFor) return
+    if (!kelolaTarget) return
     e.preventDefault()
     setTugasLoading(true)
     const fd = new FormData(e.currentTarget)
-    fd.append('dosenAjarId', tugasCreateFor.dosenAjarId)
-    fd.append('pertemuanId', tugasCreateFor.id)
+    fd.append('dosenAjarId', kelolaTarget.dosenAjarId)
+    fd.append('pertemuanId', kelolaTarget.id)
     try {
       const res = await fetch('/api/dosen/tugas', {
         method: 'POST',
@@ -388,16 +359,8 @@ export function DosenPertemuan() {
       const d = await res.json()
       if (!res.ok) throw new Error(d.error || 'Gagal')
       toast.success('Tugas berhasil dibuat')
-      setTugasCreateFor(null)
-      const pertemuanId = tugasCreateFor.id
-      setDetails((prev) => {
-        const next = { ...prev }
-        delete next[pertemuanId]
-        return next
-      })
-      loadDetail(pertemuanId)
-      clearCached(`dosen-pertemuan-${filterDosenAjar}`)
-      await loadList(true)
+      ;(e.target as HTMLFormElement).reset()
+      loadDetail(kelolaTarget.id)
     } catch (e: any) {
       toast.error(e.message)
     } finally {
@@ -413,7 +376,7 @@ export function DosenPertemuan() {
       <div className="space-y-4">
         <Skeleton className="h-10 w-64" />
         <Skeleton className="h-10 w-full" />
-        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)}
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-24" />)}
       </div>
     )
   }
@@ -426,7 +389,6 @@ export function DosenPertemuan() {
     )
   }
 
-  // Filter list (sudah difilter di API, tapi untuk safety)
   const filteredList = filterDosenAjar === 'all'
     ? pertemuanList
     : pertemuanList.filter((p) => p.dosenAjarId === filterDosenAjar)
@@ -435,7 +397,7 @@ export function DosenPertemuan() {
     <div className="space-y-6">
       <PageHeader
         title="Pertemuan"
-        description="Kelola pertemuan, materi, dan tugas per pertemuan"
+        description="Kelola pertemuan, materi, dan tugas"
         action={
           <Button onClick={() => setCreateOpen(true)} disabled={dosenAjarList.length === 0}>
             <Plus className="w-4 h-4 mr-2" />
@@ -445,8 +407,8 @@ export function DosenPertemuan() {
       />
 
       {/* Filter by kelas */}
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Filter kelas:</span>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-sm text-muted-foreground">Filter:</span>
         <Select value={filterDosenAjar} onValueChange={setFilterDosenAjar}>
           <SelectTrigger className="w-64">
             <SelectValue />
@@ -479,175 +441,48 @@ export function DosenPertemuan() {
           />
         </CardContent></Card>
       ) : (
-        <Accordion type="single" collapsible onValueChange={handleAccordionChange} className="space-y-2">
-          {filteredList.map((p) => {
-            const detail = details[p.id]
-            const isDetailLoading = detailLoading.has(p.id)
-            return (
-              <AccordionItem key={p.id} value={p.id} className="border rounded-lg px-4">
-                <AccordionTrigger className="hover:no-underline">
-                  <div className="flex items-center gap-3 flex-1 min-w-0 text-left">
-                    <Badge variant="secondary" className="flex-shrink-0">
-                      Ke-{p.pertemuanKe}
-                    </Badge>
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium text-sm truncate">{p.topic}</div>
-                      <div className="text-xs text-muted-foreground truncate">
-                        {p.dosenAjar?.mataKuliah?.name} · {p.dosenAjar?.kelas?.name} · {formatDate(p.tanggal)}
-                      </div>
+        <div className="grid gap-3">
+          {filteredList.map((p) => (
+            <Card key={p.id} className="hover:border-primary/50 transition-colors">
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  {/* Left: Info */}
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="w-12 h-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0 font-bold">
+                      {p.pertemuanKe}
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <Badge variant="outline" className="text-xs">
-                        <FileText className="w-3 h-3 mr-1" />
-                        {p._count?.materi || 0} materi
-                      </Badge>
-                      <Badge variant="outline" className="text-xs">
-                        <BookOpen className="w-3 h-3 mr-1" />
-                        {p._count?.tugas || 0} tugas
-                      </Badge>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-sm sm:text-base truncate">{p.topic}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {p.dosenAjar?.mataKuliah?.name} · {p.dosenAjar?.kelas?.name}
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
+                        <CalendarDays className="w-3 h-3" />
+                        {formatDate(p.tanggal)}
+                      </div>
                     </div>
                   </div>
-                </AccordionTrigger>
-                <AccordionContent className="pt-4 space-y-4">
-                  {isDetailLoading ? (
-                    <div className="flex items-center justify-center py-6">
-                      <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-                    </div>
-                  ) : detail ? (
-                    <>
-                      {/* Description */}
-                      {detail.description && (
-                        <div className="p-3 rounded-md bg-muted/30 text-sm text-muted-foreground">
-                          {detail.description}
-                        </div>
-                      )}
 
-                      {/* Materi section */}
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-sm font-semibold flex items-center gap-1.5">
-                            <FileText className="w-4 h-4 text-primary" />
-                            Materi ({detail.materi.length})
-                          </h4>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setMateriUploadFor(p)}
-                          >
-                            <Upload className="w-3.5 h-3.5 mr-1" />
-                            Upload Materi
-                          </Button>
-                        </div>
-                        {detail.materi.length === 0 ? (
-                          <div className="text-xs text-muted-foreground py-2 px-3 rounded border border-dashed">
-                            Belum ada materi diupload
-                          </div>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {detail.materi.map((m) => (
-                              <div
-                                key={m.id}
-                                className="flex items-center justify-between gap-2 p-2 rounded-md bg-card border"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-sm font-medium truncate">{m.title}</div>
-                                  <div className="text-xs text-muted-foreground">
-                                    {m.fileName} · {bytesToSize(m.fileSize)}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1 flex-shrink-0">
-                                  <a
-                                    href={m.filePath.startsWith('/api') ? m.filePath : `/api${m.filePath}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center justify-center w-8 h-8 rounded hover:bg-accent"
-                                    title="Download"
-                                  >
-                                    <Download className="w-4 h-4" />
-                                  </a>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-8 w-8 p-0 text-destructive"
-                                    onClick={() => setMateriDeleteTarget({ pertemuanId: p.id, materi: m })}
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </Button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Tugas section */}
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-sm font-semibold flex items-center gap-1.5">
-                            <BookOpen className="w-4 h-4 text-primary" />
-                            Tugas ({detail.tugas.length})
-                          </h4>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setTugasCreateFor(p)}
-                          >
-                            <Plus className="w-3.5 h-3.5 mr-1" />
-                            Tambah Tugas
-                          </Button>
-                        </div>
-                        {detail.tugas.length === 0 ? (
-                          <div className="text-xs text-muted-foreground py-2 px-3 rounded border border-dashed">
-                            Belum ada tugas di pertemuan ini
-                          </div>
-                        ) : (
-                          <div className="space-y-1.5">
-                            {detail.tugas.map((t) => (
-                              <div
-                                key={t.id}
-                                className="flex items-center justify-between gap-2 p-2 rounded-md bg-card border"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-sm font-medium truncate">{t.title}</div>
-                                  <div className="text-xs text-muted-foreground">
-                                    Deadline: {formatDateTime(t.deadline)} · {t._count?.submissions || 0} submission
-                                  </div>
-                                </div>
-                                {t.filePath && (
-                                  <a
-                                    href={t.filePath.startsWith('/api') ? t.filePath : `/api${t.filePath}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center justify-center w-8 h-8 rounded hover:bg-accent"
-                                    title="Download file tugas"
-                                  >
-                                    <Download className="w-4 h-4" />
-                                  </a>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Action pertemuan */}
-                      <div className="flex justify-end gap-2 pt-2 border-t">
-                        <Button size="sm" variant="ghost" onClick={() => setEditTarget(p)}>
-                          <Pencil className="w-3.5 h-3.5 mr-1" />
-                          Edit
-                        </Button>
-                        <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteTarget(p)}>
-                          <Trash2 className="w-3.5 h-3.5 mr-1" />
-                          Hapus
-                        </Button>
-                      </div>
-                    </>
-                  ) : null}
-                </AccordionContent>
-              </AccordionItem>
-            )
-          })}
-        </Accordion>
+                  {/* Right: Badges + Actions */}
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <Badge variant="outline" className="text-xs">
+                      <FileText className="w-3 h-3 mr-1" />
+                      {p._count?.materi || 0}
+                    </Badge>
+                    <Badge variant="outline" className="text-xs">
+                      <BookOpen className="w-3 h-3 mr-1" />
+                      {p._count?.tugas || 0}
+                    </Badge>
+                    <Button size="sm" onClick={() => openKelola(p)}>
+                      Kelola
+                      <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
       )}
 
       {/* === DIALOG CREATE PERTEMUAN === */}
@@ -703,6 +538,271 @@ export function DosenPertemuan() {
         </DialogContent>
       </Dialog>
 
+      {/* === DIALOG KELOLA PERTEMUAN (Materi + Tugas) === */}
+      <Dialog open={!!kelolaTarget} onOpenChange={(o) => !o && !materiLoading && !tugasLoading && closeKelola()}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 flex-wrap">
+              {kelolaTarget && (
+                <>
+                  <Badge variant="secondary">Pertemuan ke-{kelolaTarget.pertemuanKe}</Badge>
+                  <span className="text-base">{kelolaTarget.topic}</span>
+                </>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {kelolaTarget && `${kelolaTarget.dosenAjar?.mataKuliah?.name} · ${kelolaTarget.dosenAjar?.kelas?.name}`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {kelolaLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : kelolaDetail ? (
+            <>
+              {/* Description */}
+              {kelolaDetail.description && (
+                <div className="p-3 rounded-md bg-muted/30 text-sm text-muted-foreground">
+                  {kelolaDetail.description}
+                </div>
+              )}
+
+              {/* Tabs: Materi + Tugas + Edit */}
+              <Tabs value={activeTab} onValueChange={setActiveTab}>
+                <TabsList className="grid w-full grid-cols-3">
+                  <TabsTrigger value="materi">
+                    <FileText className="w-4 h-4 mr-1.5" />
+                    Materi ({kelolaDetail.materi.length})
+                  </TabsTrigger>
+                  <TabsTrigger value="tugas">
+                    <BookOpen className="w-4 h-4 mr-1.5" />
+                    Tugas ({kelolaDetail.tugas.length})
+                  </TabsTrigger>
+                  <TabsTrigger value="setting">
+                    <Pencil className="w-4 h-4 mr-1.5" />
+                    Setting
+                  </TabsTrigger>
+                </TabsList>
+
+                {/* === TAB MATERI === */}
+                <TabsContent value="materi" className="space-y-3 mt-4">
+                  {/* Upload form */}
+                  <form onSubmit={handleUploadMateri} className="space-y-3 p-3 rounded-lg border bg-muted/20">
+                    <div className="text-sm font-medium flex items-center gap-1.5">
+                      <Upload className="w-4 h-4 text-primary" />
+                      Upload Materi Baru
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="materi-title">Judul Materi</Label>
+                      <Input id="materi-title" name="title" maxLength={200} required placeholder="mis: Slide Pertemuan 1" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="materi-file">File</Label>
+                      <Input
+                        id="materi-file"
+                        name="file"
+                        type="file"
+                        required
+                        accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.md"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f && f.size > 50 * 1024 * 1024) {
+                            toast.error('File terlalu besar (max 50MB)')
+                            e.target.value = ''
+                          }
+                        }}
+                      />
+                      <p className="text-xs text-muted-foreground">PDF, DOCX, PPTX, JPG, PNG, ZIP (max 50MB)</p>
+                    </div>
+                    <Button type="submit" disabled={materiLoading} className="w-full">
+                      {materiLoading ? (
+                        <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Upload...</>
+                      ) : (
+                        <><Upload className="w-4 h-4 mr-2" /> Upload Materi</>
+                      )}
+                    </Button>
+                  </form>
+
+                  {/* List materi */}
+                  <div className="space-y-2">
+                    {kelolaDetail.materi.length === 0 ? (
+                      <div className="text-center py-6 text-sm text-muted-foreground border border-dashed rounded-lg">
+                        <FileText className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                        Belum ada materi diupload
+                      </div>
+                    ) : (
+                      kelolaDetail.materi.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-md bg-card border"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium truncate">{m.title}</div>
+                            <div className="text-xs text-muted-foreground truncate">
+                              {m.fileName} · {bytesToSize(m.fileSize)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            <a
+                              href={m.filePath.startsWith('/api') ? m.filePath : `/api${m.filePath}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded hover:bg-accent"
+                              title="Download"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 w-8 p-0 text-destructive"
+                              onClick={() => setMateriDeleteTarget(m)}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </TabsContent>
+
+                {/* === TAB TUGAS === */}
+                <TabsContent value="tugas" className="space-y-3 mt-4">
+                  {/* Create form */}
+                  <form onSubmit={handleCreateTugas} className="space-y-3 p-3 rounded-lg border bg-muted/20">
+                    <div className="text-sm font-medium flex items-center gap-1.5">
+                      <Plus className="w-4 h-4 text-primary" />
+                      Tambah Tugas Baru
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="tugas-title">Judul Tugas</Label>
+                      <Input id="tugas-title" name="title" maxLength={200} required placeholder="mis: Tugas Individu Pertemuan 1" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="tugas-description">Deskripsi</Label>
+                      <Textarea id="tugas-description" name="description" maxLength={2000} rows={3} required placeholder="Instruksi tugas..." />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <Label htmlFor="tugas-deadline">Deadline</Label>
+                        <Input id="tugas-deadline" name="deadline" type="datetime-local" required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="tugas-file">File (opsional)</Label>
+                        <Input
+                          id="tugas-file"
+                          name="file"
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.md"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            if (f && f.size > 50 * 1024 * 1024) {
+                              toast.error('File terlalu besar (max 50MB)')
+                              e.target.value = ''
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <Button type="submit" disabled={tugasLoading} className="w-full">
+                      {tugasLoading ? (
+                        <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Membuat...</>
+                      ) : (
+                        <><Plus className="w-4 h-4 mr-2" /> Buat Tugas</>
+                      )}
+                    </Button>
+                  </form>
+
+                  {/* List tugas */}
+                  <div className="space-y-2">
+                    {kelolaDetail.tugas.length === 0 ? (
+                      <div className="text-center py-6 text-sm text-muted-foreground border border-dashed rounded-lg">
+                        <BookOpen className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                        Belum ada tugas di pertemuan ini
+                      </div>
+                    ) : (
+                      kelolaDetail.tugas.map((t) => (
+                        <div
+                          key={t.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-md bg-card border"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium truncate">{t.title}</div>
+                            <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              Deadline: {formatDateTime(t.deadline)}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              <FileCheck className="w-3 h-3 inline mr-1" />
+                              {t._count?.submissions || 0} submission
+                            </div>
+                          </div>
+                          {t.filePath && (
+                            <a
+                              href={t.filePath.startsWith('/api') ? t.filePath : `/api${t.filePath}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded hover:bg-accent flex-shrink-0"
+                              title="Download file tugas"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </TabsContent>
+
+                {/* === TAB SETTING (Edit + Delete) === */}
+                <TabsContent value="setting" className="space-y-3 mt-4">
+                  {kelolaTarget && (
+                    <>
+                      <div className="space-y-2">
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start"
+                          onClick={() => {
+                            setEditTarget(kelolaTarget)
+                            setKelolaTarget(null)
+                          }}
+                        >
+                          <Pencil className="w-4 h-4 mr-2" />
+                          Edit Pertemuan
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start text-destructive hover:text-destructive"
+                          onClick={() => {
+                            setDeleteTarget(kelolaTarget)
+                            setKelolaTarget(null)
+                          }}
+                        >
+                          <Trash2 className="w-4 h-4 mr-2" />
+                          Hapus Pertemuan
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </TabsContent>
+              </Tabs>
+            </>
+          ) : (
+            <div className="text-center py-12 text-sm text-muted-foreground">
+              Gagal memuat detail pertemuan
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={closeKelola} disabled={materiLoading || tugasLoading}>
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* === DIALOG EDIT PERTEMUAN === */}
       <Dialog open={!!editTarget} onOpenChange={(o) => !o && !editLoading && setEditTarget(null)}>
         <DialogContent>
@@ -715,12 +815,13 @@ export function DosenPertemuan() {
           {editTarget && (
             <form onSubmit={handleEditPertemuan} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="topic">Topik Pertemuan</Label>
-                <Input name="topic" defaultValue={editTarget.topic} maxLength={200} required />
+                <Label htmlFor="edit-topic">Topik Pertemuan</Label>
+                <Input id="edit-topic" name="topic" defaultValue={editTarget.topic} maxLength={200} required />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="tanggal">Tanggal</Label>
+                <Label htmlFor="edit-tanggal">Tanggal</Label>
                 <Input
+                  id="edit-tanggal"
                   name="tanggal"
                   type="datetime-local"
                   required
@@ -728,8 +829,8 @@ export function DosenPertemuan() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="description">Deskripsi (opsional)</Label>
-                <Textarea name="description" defaultValue={editTarget.description || ''} maxLength={2000} rows={3} />
+                <Label htmlFor="edit-description">Deskripsi (opsional)</Label>
+                <Textarea id="edit-description" name="description" defaultValue={editTarget.description || ''} maxLength={2000} rows={3} />
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setEditTarget(null)} disabled={editLoading}>Batal</Button>
@@ -779,65 +880,6 @@ export function DosenPertemuan() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* === DIALOG UPLOAD MATERI === */}
-      <Dialog open={!!materiUploadFor} onOpenChange={(o) => !o && !materiLoading && setMateriUploadFor(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Upload Materi</DialogTitle>
-            <DialogDescription>
-              {materiUploadFor && `Pertemuan ke-${materiUploadFor.pertemuanKe} - ${materiUploadFor.topic}`}
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleUploadMateri} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="title">Judul Materi</Label>
-              <Input name="title" maxLength={200} required placeholder="mis: Slide Pertemuan 1" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="file">File Materi</Label>
-              <div className="border-2 border-dashed border-border rounded-md p-4 text-center hover:border-primary transition-colors cursor-pointer">
-                <input
-                  id="materi-file"
-                  name="file"
-                  type="file"
-                  className="hidden"
-                  required
-                  accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.md"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) {
-                      if (f.size > 50 * 1024 * 1024) {
-                        toast.error('File terlalu besar (max 50MB)')
-                        e.target.value = ''
-                        return
-                      }
-                      toast.success(`File dipilih: ${f.name}`)
-                    }
-                  }}
-                />
-                <label htmlFor="materi-file" className="cursor-pointer flex flex-col items-center gap-2">
-                  <FileUp className="w-8 h-8 text-muted-foreground" />
-                  <div>
-                    <div className="font-medium text-sm">Klik untuk pilih file</div>
-                    <div className="text-xs text-muted-foreground mt-1">PDF, DOCX, PPTX, JPG, PNG, ZIP (max 50MB)</div>
-                  </div>
-                </label>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setMateriUploadFor(null)} disabled={materiLoading}>Batal</Button>
-              <Button type="submit" disabled={materiLoading} className="min-w-[120px]">
-                {materiLoading ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Upload...</>
-                ) : (
-                  <><Upload className="w-4 h-4 mr-2" /> Upload</>
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
       {/* === DIALOG DELETE MATERI === */}
       <AlertDialog
         open={!!materiDeleteTarget}
@@ -850,7 +892,7 @@ export function DosenPertemuan() {
               Hapus Materi?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Materi <strong>{materiDeleteTarget?.materi.title}</strong> akan dihapus permanen.
+              Materi <strong>{materiDeleteTarget?.title}</strong> akan dihapus permanen.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -869,68 +911,6 @@ export function DosenPertemuan() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* === DIALOG CREATE TUGAS === */}
-      <Dialog open={!!tugasCreateFor} onOpenChange={(o) => !o && !tugasLoading && setTugasCreateFor(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Tambah Tugas untuk Pertemuan</DialogTitle>
-            <DialogDescription>
-              {tugasCreateFor && `Pertemuan ke-${tugasCreateFor.pertemuanKe} - ${tugasCreateFor.topic}`}
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleCreateTugas} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="title">Judul Tugas</Label>
-              <Input name="title" maxLength={200} required placeholder="mis: Tugas Individu Pertemuan 1" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="description">Deskripsi Tugas</Label>
-              <Textarea name="description" maxLength={2000} rows={4} required placeholder="Instruksi tugas..." />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="deadline">Deadline</Label>
-              <Input name="deadline" type="datetime-local" required />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="file">File Tugas (opsional)</Label>
-              <div className="border-2 border-dashed border-border rounded-md p-4 text-center hover:border-primary transition-colors cursor-pointer">
-                <input
-                  id="tugas-file"
-                  name="file"
-                  type="file"
-                  className="hidden"
-                  accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.md"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f && f.size > 50 * 1024 * 1024) {
-                      toast.error('File terlalu besar (max 50MB)')
-                      e.target.value = ''
-                    }
-                  }}
-                />
-                <label htmlFor="tugas-file" className="cursor-pointer flex flex-col items-center gap-2">
-                  <FileUp className="w-8 h-8 text-muted-foreground" />
-                  <div>
-                    <div className="font-medium text-sm">Klik untuk pilih file (opsional)</div>
-                    <div className="text-xs text-muted-foreground mt-1">PDF, DOCX, PPTX, JPG, PNG, ZIP (max 50MB)</div>
-                  </div>
-                </label>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setTugasCreateFor(null)} disabled={tugasLoading}>Batal</Button>
-              <Button type="submit" disabled={tugasLoading} className="min-w-[120px]">
-                {tugasLoading ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Membuat...</>
-                ) : (
-                  <><Plus className="w-4 h-4 mr-2" /> Buat Tugas</>
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
