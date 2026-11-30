@@ -1253,8 +1253,10 @@ function JawabanItem({
   const isPG = jawaban.soal.type === 'MULTIPLE_CHOICE'
   const correctAnswer = (jawaban.soal.answerKey || '').trim().toUpperCase()
   const studentAnswer = (jawaban.answer || '').trim().toUpperCase()
-  const isCorrectPG = isPG && correctAnswer && studentAnswer === correctAnswer
-  const isWrongPG = isPG && correctAnswer && studentAnswer !== correctAnswer && studentAnswer !== ''
+  // Pakai Boolean() supaya type-nya boolean (bukan string | boolean)
+  // — tanpa ini, attribute disabled={isCorrectPG && ...} akan error TS2322
+  const isCorrectPG = Boolean(isPG && correctAnswer && studentAnswer === correctAnswer)
+  const isWrongPG = Boolean(isPG && correctAnswer && studentAnswer !== correctAnswer && studentAnswer !== '')
   const isGraded = jawaban.nilai !== null && jawaban.nilai !== undefined
 
   return (

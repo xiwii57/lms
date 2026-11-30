@@ -7,7 +7,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -406,23 +405,24 @@ export function DosenPertemuan() {
         }
       />
 
-      {/* Filter by kelas */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-sm text-muted-foreground">Filter:</span>
-        <Select value={filterDosenAjar} onValueChange={setFilterDosenAjar}>
-          <SelectTrigger className="w-64">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Semua Kelas</SelectItem>
+      {/* Filter by kelas — native select supaya reliable di semua browser */}
+      {dosenAjarList.length > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-sm text-muted-foreground">Filter:</span>
+          <select
+            value={filterDosenAjar}
+            onChange={(e) => setFilterDosenAjar(e.target.value)}
+            className="h-9 px-3 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+          >
+            <option value="all">Semua Kelas</option>
             {dosenAjarList.map((da) => (
-              <SelectItem key={da.id} value={da.id}>
+              <option key={da.id} value={da.id}>
                 {da.mataKuliah.name} - {da.kelas.name}
-              </SelectItem>
+              </option>
             ))}
-          </SelectContent>
-        </Select>
-      </div>
+          </select>
+        </div>
+      )}
 
       {dosenAjarList.length === 0 ? (
         <Card><CardContent className="p-6">
@@ -495,16 +495,19 @@ export function DosenPertemuan() {
           <form onSubmit={handleCreatePertemuan} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="dosenAjarId">Kelas Mengajar</Label>
-              <Select name="dosenAjarId" required>
-                <SelectTrigger><SelectValue placeholder="Pilih kelas" /></SelectTrigger>
-                <SelectContent>
-                  {dosenAjarList.map((da) => (
-                    <SelectItem key={da.id} value={da.id}>
-                      {da.mataKuliah.name} - {da.kelas.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <select
+                name="dosenAjarId"
+                required
+                defaultValue=""
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              >
+                <option value="" disabled>Pilih kelas...</option>
+                {dosenAjarList.map((da) => (
+                  <option key={da.id} value={da.id}>
+                    {da.mataKuliah.name} - {da.kelas.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
@@ -913,4 +916,4 @@ export function DosenPertemuan() {
       </AlertDialog>
     </div>
   )
-}
+} 
