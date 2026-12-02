@@ -3,8 +3,9 @@ import { getSession } from '@/lib/session'
 import { readFile } from 'fs/promises'
 import path from 'path'
 import { stat } from 'fs/promises'
+import { getUploadDir } from '@/lib/upload-path'
 
-const UPLOAD_DIR = '/home/z/my-project/uploads/tugas'
+const UPLOAD_DIR = getUploadDir('tugas')
 
 export async function GET(
   _req: NextRequest,
@@ -52,4 +53,4 @@ export async function GET(
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
-}
+} 

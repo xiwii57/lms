@@ -4,6 +4,8 @@ import { db } from '@/lib/db'
 import { logAction } from '@/lib/logger'
 import { writeFile, mkdir } from 'fs/promises'
 import path from 'path'
+import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
+import { getUploadDir } from '@/lib/upload-path'
 
 // Submit a tugas (upload file jawaban)
 export async function POST(req: NextRequest) {
@@ -29,6 +31,7 @@ export async function POST(req: NextRequest) {
     if (!tugas) {
       return NextResponse.json({ error: 'Tugas tidak ditemukan' }, { status: 404 })
     }
+
     // Check deadline - prevent upload after deadline
     const now = new Date()
     if (new Date(tugas.deadline) < now) {
@@ -41,10 +44,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Anda tidak terdaftar di kelas ini' }, { status: 403 })
     }
 
+    // Validate file (server-side) - extension check
+    const fileValidation = validateFile(file)
+    if (!fileValidation.valid) {
+      return NextResponse.json({ error: fileValidation.error }, { status: 400 })
+    }
+
+    // Deep validation - check magic bytes + content for PHP/code injection
+    const contentValidation = await validateFileContent(file)
+    if (!contentValidation.valid) {
+      return NextResponse.json({ error: contentValidation.error }, { status: 400 })
+    }
+
     // Save file
-    const uploadDir = '/home/z/my-project/uploads/submissions'
+    const uploadDir = getUploadDir('submissions')
     await mkdir(uploadDir, { recursive: true })
-    const safeName = file.name.replace(/[^a-zA-Z0-9.\-]/g, '_')
+    const safeName = sanitizeFilename(file.name)
     const fileName = `${Date.now()}-${session.id}-${safeName}`
     const filePath = path.join(uploadDir, fileName)
     const bytes = await file.arrayBuffer()
@@ -78,4 +93,4 @@ export async function POST(req: NextRequest) {
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Upload gagal' }, { status: 500 })
   }
-}
+} 

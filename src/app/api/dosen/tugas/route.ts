@@ -5,8 +5,9 @@ import { logAction } from '@/lib/logger'
 import { writeFile, mkdir } from 'fs/promises'
 import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
 import path from 'path'
+import { getUploadDir } from '@/lib/upload-path'
 
-const UPLOAD_DIR = '/home/z/my-project/uploads/tugas'
+const UPLOAD_DIR = getUploadDir('tugas')
 
 async function ensureUploadDir() {
   await mkdir(UPLOAD_DIR, { recursive: true })

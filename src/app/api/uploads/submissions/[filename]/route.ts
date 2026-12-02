@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/session'
 import { readFile } from 'fs/promises'
 import path from 'path'
+import { getUploadDir } from '@/lib/upload-path'
 
 const MIME: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -34,7 +35,7 @@ export async function GET(
   const { filename } = await params
   // Sanitize to prevent path traversal
   const safe = path.basename(filename)
-  const filePath = path.join('/home/z/my-project/uploads/submissions', safe)
+  const filePath = path.join(getUploadDir('submissions'), safe)
   try {
     const data = await readFile(filePath)
     const ext = path.extname(safe).toLowerCase()
@@ -48,4 +49,4 @@ export async function GET(
   } catch {
     return NextResponse.json({ error: 'File tidak ditemukan' }, { status: 404 })
   }
-}
+} 

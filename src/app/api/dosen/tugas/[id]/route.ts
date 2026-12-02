@@ -4,8 +4,9 @@ import { getSession } from '@/lib/session'
 import { logAction } from '@/lib/logger'
 import { writeFile, mkdir, unlink } from 'fs/promises'
 import path from 'path'
+import { getUploadDir } from '@/lib/upload-path'
 
-const UPLOAD_DIR = '/home/z/my-project/uploads/tugas'
+const UPLOAD_DIR = getUploadDir('tugas')
 
 export async function GET(
   _req: NextRequest,
@@ -132,4 +133,4 @@ export async function DELETE(
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 })
   }
-}
+} 
