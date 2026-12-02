@@ -5,9 +5,10 @@ import { logAction } from '@/lib/logger'
 import { writeFile, mkdir } from 'fs/promises'
 import { validateFile, validateFileContent, sanitizeFilename } from '@/lib/security'
 import path from 'path'
+import { getUploadDir } from '@/lib/upload-path'
 
 // Vercel production: /tmp writable, dev: project root
-const UPLOAD_DIR = process.env.NODE_ENV === 'production' ? '/tmp/uploads/materi' : path.join(process.cwd(), 'uploads', 'materi')
+const UPLOAD_DIR = getUploadDir('materi')
 
 async function ensureUploadDir() {
   await mkdir(UPLOAD_DIR, { recursive: true })
